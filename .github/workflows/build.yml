@@ -33,7 +33,7 @@ jobs:
       - name: Create the Android project (icon, splash, version)
         run: |
           npx cap add android
-          npx capacitor-assets generate --android
+          npx capacitor-assets generate --android --assetPath .
           npx cap sync android
           bash scripts/patch-android.sh
 
