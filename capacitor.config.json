@@ -1,0 +1,19 @@
+{
+  "appId": "io.github.electricityplatform.twa",
+  "appName": "3S",
+  "webDir": "www",
+  "server": {
+    "url": "https://electricityplatform.github.io/eg/",
+    "androidScheme": "https",
+    "cleartext": false
+  },
+  "android": {
+    "backgroundColor": "#0B0B0B",
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "SystemBars": {
+      "style": "DARK"
+    }
+  }
+}
