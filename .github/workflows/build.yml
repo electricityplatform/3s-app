@@ -28,7 +28,7 @@ jobs:
       - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
 
       - name: Install packages
-        run: npm ci
+         run: npm ci && npm install @capacitor/app@8.0.0
 
       - name: Create the Android project (icon, splash, version)
         run: |
