@@ -24,9 +24,8 @@ grep -n "windowBackground" "$S" || true
 grep -q "android:windowLightStatusBar" "$S" || sed -i 's#<item name="android:background">@null</item>#&\n        <item name="android:windowLightStatusBar">false</item>#' "$S"
 grep -n "windowLightStatusBar" "$S" || true
 
-# 2) من الكود: MainActivity بترسم شريطين أسودين فوق الصفحة بالظبط ورا شريط الحالة وشريط التنقل،
-#    عشان التليفون (سامسونج/شاومي/أوبو...) بيقرأ لون اللي ورا الأيقونات وبيقلبها غامقة لو لقاه أبيض
-#    (وده اللي بيحصل في الثيم الفاتح). كمان بتفرض الأيقونات البيضا وتراقبها.
+# 2) من الكود: MainActivity بتقرا لون خلفية الصفحة الحقيقي (بتتغير مع زرار الشمس/القمر في الموقع)
+#    وبتلوّن بيه شريط الحالة وشريط التنقل، وبتظبط الأيقونات: بيضا على الغامق وسودا على الفاتح.
 #    حجم الخط بيفضل بيتكيف مع إعدادات التليفون زي الأصل.
 MA=$(find android/app/src/main/java -name MainActivity.java | head -n1)
 PKG=$(grep -m1 '^package ' "$MA" | sed 's/^package \(.*\);.*/\1/')
@@ -34,6 +33,7 @@ cat > "$MA" <<JAVA
 package ${PKG};
 
 import android.content.res.Configuration;
+import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -42,6 +42,8 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.webkit.ValueCallback;
+import android.webkit.WebView;
 import android.widget.FrameLayout;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -52,26 +54,44 @@ import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
 
-    private static final int BAR_COLOR = 0xFF070A08;
+    // لون البداية قبل ما الصفحة تحمّل (غامق)
+    private int barColor = 0xFF070A08;
+    // true = الخلفية فاتحة = أيقونات سودا | false = الخلفية غامقة = أيقونات بيضا
+    private boolean lightBars = false;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private View topBar;
     private View bottomBar;
 
+    // JavaScript بيرجّع لون خلفية الصفحة الحالي (جسم الصفحة، وبعدين الجذر، وبعدين أول عنصر تحت الشريط)
+    private static final String READ_BG =
+        "(function(){"
+        + "function col(e){if(!e)return null;var s=getComputedStyle(e).backgroundColor;if(!s)return null;"
+        + "var p=s.replace('rgba(','').replace('rgb(','').replace(')','').split(',');"
+        + "if(p.length<3)return null;var a=p.length>3?parseFloat(p[3]):1;if(!(a>=0.5))return null;"
+        + "var r=parseInt(p[0]),g=parseInt(p[1]),b=parseInt(p[2]);if(isNaN(r)||isNaN(g)||isNaN(b))return null;"
+        + "return [r,g,b];}"
+        + "var r=col(document.body)||col(document.documentElement);"
+        + "if(!r){var e=document.elementFromPoint(Math.floor(window.innerWidth/2),2);while(e&&!r){r=col(e);e=e.parentElement;}}"
+        + "if(!r){r=window.matchMedia('(prefers-color-scheme: dark)').matches?[7,10,8]:[255,255,255];}"
+        + "return r.join(',');"
+        + "})()";
+
     private final Runnable guard = new Runnable() {
         @Override
         public void run() {
+            syncThemeFromPage();
             applyBars();
-            updateBlackBars();
-            handler.postDelayed(this, 200);
+            updateBars();
+            handler.postDelayed(this, 300);
         }
     };
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        getWindow().getDecorView().setBackgroundColor(BAR_COLOR);
-        addBlackBars();
+        getWindow().getDecorView().setBackgroundColor(barColor);
+        addBars();
         applyBars();
     }
 
@@ -93,7 +113,7 @@ public class MainActivity extends BridgeActivity {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
             applyBars();
-            updateBlackBars();
+            updateBars();
         }
     }
 
@@ -101,24 +121,59 @@ public class MainActivity extends BridgeActivity {
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         applyBars();
-        updateBlackBars();
+        updateBars();
     }
 
-    // شريطين أسودين (فوق وتحت) فوق الصفحة، ارتفاعهم بيتظبط على حجم شريط الحالة وشريط التنقل
-    private void addBlackBars() {
+    // بيقرا لون الصفحة ويحدّث الشريطين والأيقونات
+    private void syncThemeFromPage() {
+        try {
+            WebView wv = getBridge().getWebView();
+            if (wv == null) return;
+            wv.evaluateJavascript(READ_BG, new ValueCallback<String>() {
+                @Override
+                public void onReceiveValue(String value) {
+                    try {
+                        if (value == null) return;
+                        String[] p = value.replace("\"", "").trim().split(",");
+                        if (p.length < 3) return;
+                        int r = Integer.parseInt(p[0].trim());
+                        int g = Integer.parseInt(p[1].trim());
+                        int b = Integer.parseInt(p[2].trim());
+                        setBarColor(Color.rgb(r, g, b));
+                    } catch (Exception ignored) {
+                    }
+                }
+            });
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void setBarColor(int color) {
+        if (color == barColor) return;
+        barColor = color;
+        double lum = 0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color);
+        lightBars = lum > 140;
+        if (topBar != null) topBar.setBackgroundColor(color);
+        if (bottomBar != null) bottomBar.setBackgroundColor(color);
+        getWindow().getDecorView().setBackgroundColor(color);
+        applyBars();
+    }
+
+    // شريطين (فوق وتحت) فوق الصفحة، ارتفاعهم بيتظبط على حجم شريط الحالة وشريط التنقل
+    private void addBars() {
         try {
             FrameLayout content = (FrameLayout) findViewById(android.R.id.content);
             topBar = new View(this);
-            topBar.setBackgroundColor(BAR_COLOR);
+            topBar.setBackgroundColor(barColor);
             content.addView(topBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, Gravity.TOP));
             bottomBar = new View(this);
-            bottomBar.setBackgroundColor(BAR_COLOR);
+            bottomBar.setBackgroundColor(barColor);
             content.addView(bottomBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, Gravity.BOTTOM));
         } catch (Exception ignored) {
         }
     }
 
-    private void updateBlackBars() {
+    private void updateBars() {
         try {
             if (topBar == null || bottomBar == null) return;
             View decor = getWindow().getDecorView();
@@ -146,13 +201,14 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    // الأيقونات: سودا لو الخلفية فاتحة، بيضا لو غامقة (وبنرجّعها لو حاجة غيّرتها)
     private void applyBars() {
         try {
             Window w = getWindow();
             View decor = w.getDecorView();
             WindowInsetsControllerCompat c = WindowCompat.getInsetsController(w, decor);
-            if (c.isAppearanceLightStatusBars()) c.setAppearanceLightStatusBars(false);
-            if (c.isAppearanceLightNavigationBars()) c.setAppearanceLightNavigationBars(false);
+            if (c.isAppearanceLightStatusBars() != lightBars) c.setAppearanceLightStatusBars(lightBars);
+            if (c.isAppearanceLightNavigationBars() != lightBars) c.setAppearanceLightNavigationBars(lightBars);
             if (Build.VERSION.SDK_INT >= 29) {
                 w.setNavigationBarContrastEnforced(false);
                 w.setStatusBarContrastEnforced(false);
