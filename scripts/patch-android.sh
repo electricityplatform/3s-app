@@ -32,6 +32,8 @@ PKG=$(grep -m1 '^package ' "$MA" | sed 's/^package \(.*\);.*/\1/')
 cat > "$MA" <<JAVA
 package ${PKG};
 
+import android.content.Context;
+import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.os.Build;
@@ -54,8 +56,10 @@ import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
 
-    // لون البداية قبل ما الصفحة تحمّل (غامق)
+    // لون الشريطين: بيتحمّل من آخر لون اتحفظ، وبيتحدّث من الصفحة
     private int barColor = 0xFF070A08;
+    // بنعيد تلوين الشريطين بالقوة بعد الرجوع للتطبيق
+    private boolean force = true;
     // true = الخلفية فاتحة = أيقونات سودا | false = الخلفية غامقة = أيقونات بيضا
     private boolean lightBars = false;
 
@@ -73,8 +77,8 @@ public class MainActivity extends BridgeActivity {
         + "return [r,g,b];}"
         + "var r=col(document.body)||col(document.documentElement);"
         + "if(!r){var e=document.elementFromPoint(Math.floor(window.innerWidth/2),2);while(e&&!r){r=col(e);e=e.parentElement;}}"
-        + "if(!r){r=window.matchMedia('(prefers-color-scheme: dark)').matches?[7,10,8]:[255,255,255];}"
-        + "return r.join(',');"
+        + "if(!r&&document.readyState==='complete'){r=window.matchMedia('(prefers-color-scheme: dark)').matches?[7,10,8]:[255,255,255];}"
+        + "return r?r.join(','):'';"
         + "})()";
 
     private final Runnable guard = new Runnable() {
@@ -90,6 +94,10 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        SharedPreferences sp = getSharedPreferences("bars", Context.MODE_PRIVATE);
+        boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        barColor = sp.getInt("color", night ? 0xFF070A08 : 0xFFFFFFFF);
+        lightBars = isLight(barColor);
         getWindow().getDecorView().setBackgroundColor(barColor);
         addBars();
         applyBars();
@@ -98,6 +106,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onResume() {
         super.onResume();
+        force = true;
         handler.removeCallbacks(guard);
         handler.post(guard);
     }
@@ -148,14 +157,23 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    private void setBarColor(int color) {
-        if (color == barColor) return;
-        barColor = color;
+    private boolean isLight(int color) {
         double lum = 0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color);
-        lightBars = lum > 140;
+        return lum > 140;
+    }
+
+    private void setBarColor(int color) {
+        boolean changed = color != barColor;
+        if (!changed && !force) return;
+        force = false;
+        barColor = color;
+        lightBars = isLight(color);
         if (topBar != null) topBar.setBackgroundColor(color);
         if (bottomBar != null) bottomBar.setBackgroundColor(color);
         getWindow().getDecorView().setBackgroundColor(color);
+        if (changed) {
+            getSharedPreferences("bars", Context.MODE_PRIVATE).edit().putInt("color", color).apply();
+        }
         applyBars();
     }
 
