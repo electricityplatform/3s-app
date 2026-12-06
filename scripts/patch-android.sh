@@ -24,8 +24,10 @@ grep -n "windowBackground" "$S" || true
 grep -q "android:windowLightStatusBar" "$S" || sed -i 's#<item name="android:background">@null</item>#&\n        <item name="android:windowLightStatusBar">false</item>#' "$S"
 grep -n "windowLightStatusBar" "$S" || true
 
-# 2) من الكود: MainActivity بتفرض الأيقونات البيضا وتفضل تراقبها وتصلّحها لو أي حاجة رجّعتها سودا
-#    (حجم الخط بيفضل بيتكيف مع إعدادات التليفون زي الأصل).
+# 2) من الكود: MainActivity بترسم شريطين أسودين فوق الصفحة بالظبط ورا شريط الحالة وشريط التنقل،
+#    عشان التليفون (سامسونج/شاومي/أوبو...) بيقرأ لون اللي ورا الأيقونات وبيقلبها غامقة لو لقاه أبيض
+#    (وده اللي بيحصل في الثيم الفاتح). كمان بتفرض الأيقونات البيضا وتراقبها.
+#    حجم الخط بيفضل بيتكيف مع إعدادات التليفون زي الأصل.
 MA=$(find android/app/src/main/java -name MainActivity.java | head -n1)
 PKG=$(grep -m1 '^package ' "$MA" | sed 's/^package \(.*\);.*/\1/')
 cat > "$MA" <<JAVA
@@ -36,21 +38,31 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
+import android.widget.FrameLayout;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
 
-    private final Handler handler = new Handler(Looper.getMainLooper());
+    private static final int BAR_COLOR = 0xFF070A08;
 
-    // بيراقب كل 200ms: لو الأيقونات بقت غامقة (من الثيم أو البلجن أو الموقع) يرجّعها بيضا
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private View topBar;
+    private View bottomBar;
+
     private final Runnable guard = new Runnable() {
         @Override
         public void run() {
             applyBars();
+            updateBlackBars();
             handler.postDelayed(this, 200);
         }
     };
@@ -58,6 +70,8 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        getWindow().getDecorView().setBackgroundColor(BAR_COLOR);
+        addBlackBars();
         applyBars();
     }
 
@@ -77,13 +91,59 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) applyBars();
+        if (hasFocus) {
+            applyBars();
+            updateBlackBars();
+        }
     }
 
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         applyBars();
+        updateBlackBars();
+    }
+
+    // شريطين أسودين (فوق وتحت) فوق الصفحة، ارتفاعهم بيتظبط على حجم شريط الحالة وشريط التنقل
+    private void addBlackBars() {
+        try {
+            FrameLayout content = (FrameLayout) findViewById(android.R.id.content);
+            topBar = new View(this);
+            topBar.setBackgroundColor(BAR_COLOR);
+            content.addView(topBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, Gravity.TOP));
+            bottomBar = new View(this);
+            bottomBar.setBackgroundColor(BAR_COLOR);
+            content.addView(bottomBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, Gravity.BOTTOM));
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void updateBlackBars() {
+        try {
+            if (topBar == null || bottomBar == null) return;
+            View decor = getWindow().getDecorView();
+            WindowInsetsCompat wi = ViewCompat.getRootWindowInsets(decor);
+            if (wi == null) return;
+            Insets b = wi.getInsets(WindowInsetsCompat.Type.systemBars());
+            View content = findViewById(android.R.id.content);
+            int[] loc = new int[2];
+            content.getLocationInWindow(loc);
+            // لو الصفحة أصلًا بتبدأ تحت الشريط مفيش داعي نغطي حاجة
+            int top = Math.max(0, b.top - loc[1]);
+            int bottomGap = decor.getHeight() - (loc[1] + content.getHeight());
+            int bottom = Math.max(0, b.bottom - bottomGap);
+            setBarHeight(topBar, top);
+            setBarHeight(bottomBar, bottom);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void setBarHeight(View v, int h) {
+        ViewGroup.LayoutParams lp = v.getLayoutParams();
+        if (lp.height != h) {
+            lp.height = h;
+            v.setLayoutParams(lp);
+        }
     }
 
     private void applyBars() {
