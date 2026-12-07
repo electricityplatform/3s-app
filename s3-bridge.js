@@ -1,0 +1,144 @@
+// بيتحقن جوه صفحة الموقع من MainActivity (من غير ما نغيّر في الموقع نفسه).
+// 1) بيخلي التحميل (blob / data / رابط ملف / زرار download / window.print) يشتغل جوه التطبيق.
+// 2) بيرجّع لون خلفية الصفحة (window.__s3bg) عشان شريط الحالة وشريط التنقل.
+(function () {
+  if (window.__s3dl) return;
+  if (!window.S3Android) return;
+  window.__s3dl = true;
+  var A = window.S3Android;
+  var blobs = {};
+  var FILE_EXT = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'zip', 'rar', 'csv'];
+
+  function isFileUrl(u) {
+    try {
+      var p = new URL(u, location.href).pathname.toLowerCase();
+      var i = p.lastIndexOf('.');
+      return i >= 0 && FILE_EXT.indexOf(p.substring(i + 1)) >= 0;
+    } catch (e) { return false; }
+  }
+
+  // نحتفظ بالـ Blob اللي بيتعمل له رابط، عشان نقدر نقراه بسهولة وقت الضغط
+  var origCreate = URL.createObjectURL;
+  URL.createObjectURL = function (obj) {
+    var u = origCreate.apply(URL, arguments);
+    try { if (obj instanceof Blob) blobs[u] = obj; } catch (e) {}
+    return u;
+  };
+  var origRevoke = URL.revokeObjectURL;
+  URL.revokeObjectURL = function (u) {
+    setTimeout(function () { delete blobs[u]; }, 60000);
+    return origRevoke.apply(URL, arguments);
+  };
+
+  function sendBlob(blob, name) {
+    var reader = new FileReader();
+    reader.onload = function () {
+      try {
+        var s = String(reader.result);
+        var b64 = s.substring(s.indexOf(',') + 1);
+        A.saveBegin(name || '', blob.type || '');
+        var CH = 393216; // مضاعف 4 عشان الـ base64 يتفك صح لكل جزء
+        for (var p = 0; p < b64.length; p += CH) A.saveChunk(b64.substring(p, p + CH));
+        A.saveEnd();
+      } catch (e) { A.toast('تعذر حفظ الملف'); }
+    };
+    reader.onerror = function () { A.toast('تعذر حفظ الملف'); };
+    reader.readAsDataURL(blob);
+  }
+
+  function saveUrl(url, name) {
+    name = name || '';
+    if (url.indexOf('blob:') === 0 && blobs[url]) { sendBlob(blobs[url], name); return; }
+    if (url.indexOf('blob:') === 0 || url.indexOf('data:') === 0) {
+      fetch(url).then(function (r) { return r.blob(); })
+        .then(function (b) { sendBlob(b, name); })
+        .catch(function () { A.toast('تعذر حفظ الملف'); });
+      return;
+    }
+    A.downloadUrl(new URL(url, location.href).href, name);
+  }
+
+  window.__s3save = function (u) { saveUrl(String(u), ''); };
+
+  function shouldHandle(a) {
+    var h = a.href || '';
+    if (!h) return false;
+    if (h.indexOf('blob:') === 0 || h.indexOf('data:') === 0) return true;
+    if (a.hasAttribute('download')) return true;
+    return h.indexOf('http') === 0 && isFileUrl(h);
+  }
+
+  // لما الكود بتاع الموقع يعمل a.click() أو dispatchEvent على لينك مش متركّب في الصفحة
+  var origClick = HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function () {
+    if (shouldHandle(this)) { saveUrl(this.href, this.getAttribute('download')); return; }
+    return origClick.apply(this, arguments);
+  };
+  var origDispatch = EventTarget.prototype.dispatchEvent;
+  HTMLAnchorElement.prototype.dispatchEvent = function (ev) {
+    if (ev && ev.type === 'click' && shouldHandle(this)) {
+      saveUrl(this.href, this.getAttribute('download'));
+      return true;
+    }
+    return origDispatch.apply(this, arguments);
+  };
+
+  // ضغطة حقيقية على لينك
+  document.addEventListener('click', function (e) {
+    var a = e.target && e.target.closest ? e.target.closest('a') : null;
+    if (a && shouldHandle(a)) {
+      e.preventDefault();
+      e.stopPropagation();
+      saveUrl(a.href, a.getAttribute('download'));
+    }
+  }, true);
+
+  // window.open(...) لملف أو blob
+  var origOpen = window.open;
+  window.open = function (url) {
+    try {
+      var u = String(url || '');
+      if (u.indexOf('blob:') === 0 || u.indexOf('data:') === 0) { saveUrl(u, ''); return null; }
+      if (u && isFileUrl(u)) { saveUrl(u, ''); return null; }
+    } catch (e) {}
+    return origOpen.apply(window, arguments);
+  };
+
+  // لو زرار الـ PDF بيستخدم window.print()، نفتح نافذة الطباعة بتاعت أندرويد (فيها "حفظ كـ PDF")
+  window.print = function () { A.print(); };
+
+  // لون خلفية الصفحة "r,g,b" أو '' لو مش عارف
+  window.__s3bg = function () {
+    try {
+      var cv = document.createElement('canvas');
+      cv.width = 1; cv.height = 1;
+      var cx = cv.getContext('2d', { willReadFrequently: true });
+      var rgb = function (e) {
+        if (!e) return null;
+        var s = getComputedStyle(e).backgroundColor;
+        if (!s || s === 'transparent') return null;
+        cx.clearRect(0, 0, 1, 1);
+        cx.fillStyle = '#000';
+        cx.fillStyle = s; // الكانفس بيفهم كل صيغ الألوان (oklch, color-mix, ...)
+        cx.fillRect(0, 0, 1, 1);
+        var d = cx.getImageData(0, 0, 1, 1).data;
+        if (d[3] < 128) return null;
+        return [d[0], d[1], d[2]];
+      };
+      var r = rgb(document.body) || rgb(document.documentElement);
+      if (!r) {
+        var e = document.elementFromPoint(Math.floor(window.innerWidth / 2), 2);
+        while (e && !r) { r = rgb(e); e = e.parentElement; }
+      }
+      if (!r) {
+        var root = document.documentElement;
+        var cs = (getComputedStyle(root).colorScheme || '').toLowerCase();
+        var t = (root.className + ' ' + (root.getAttribute('data-theme') || '') + ' ' +
+                 (document.body ? document.body.className : '')).toLowerCase();
+        if (cs === 'dark' || t.indexOf('dark') >= 0) r = [7, 10, 8];
+        else if (cs === 'light' || t.indexOf('light') >= 0) r = [255, 255, 255];
+      }
+      return r ? r.join(',') : '';
+    } catch (e) { return ''; }
+  };
+})();
