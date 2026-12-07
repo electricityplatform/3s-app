@@ -93,13 +93,91 @@
     }
   }, true);
 
-  // window.open(...) لملف أو blob
+  // ---- معاينة صفحة الطباعة جوه التطبيق (بديل النافذة الجديدة) ----
+  var overlay = null;
+  function closePreview() {
+    if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
+    overlay = null;
+  }
+  function showPreview(html) {
+    closePreview();
+    overlay = document.createElement('div');
+    overlay.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483647;background:#fff;display:flex;flex-direction:column;';
+    var bar = document.createElement('div');
+    bar.style.cssText = 'display:flex;gap:8px;padding:8px 10px;padding-top:calc(8px + env(safe-area-inset-top, 0px));background:#111;direction:rtl;';
+    function btn(label, fn) {
+      var b = document.createElement('button');
+      b.textContent = label;
+      b.style.cssText = 'flex:1;padding:10px;border:0;border-radius:8px;font-size:15px;background:#2b2b2b;color:#fff;';
+      b.onclick = fn;
+      return b;
+    }
+    bar.appendChild(btn('طباعة / حفظ PDF', function () { A.printHtml(html, location.href); }));
+    bar.appendChild(btn('إغلاق', closePreview));
+    var fr = document.createElement('iframe');
+    fr.style.cssText = 'flex:1;border:0;width:100%;background:#fff;margin-bottom:env(safe-area-inset-bottom, 0px);';
+    fr.onload = function () {
+      try { fr.contentWindow.print = function () { A.printHtml(html, location.href); }; } catch (e) {}
+    };
+    fr.srcdoc = html;
+    overlay.appendChild(bar);
+    overlay.appendChild(fr);
+    document.body.appendChild(overlay);
+  }
+
+  // نافذة وهمية: الكود اللي بيعمل window.open('') ثم document.write(...) ثم print()
+  function makeFakeWindow() {
+    var buf = '';
+    var fw = { closed: false, onload: null };
+    var loc = {};
+    Object.defineProperty(loc, 'href', {
+      get: function () { return ''; },
+      set: function (u) { openUrl(String(u)); }
+    });
+    loc.assign = function (u) { openUrl(String(u)); };
+    loc.replace = function (u) { openUrl(String(u)); };
+    fw.location = loc;
+    fw.document = {
+      open: function () { buf = ''; return fw.document; },
+      write: function () { for (var i = 0; i < arguments.length; i++) buf += arguments[i]; },
+      writeln: function () { for (var i = 0; i < arguments.length; i++) buf += arguments[i]; buf += '\n'; },
+      close: function () {
+        showPreview(buf);
+        setTimeout(function () { try { if (typeof fw.onload === 'function') fw.onload(); } catch (e) {} }, 50);
+      },
+      title: ''
+    };
+    fw.focus = function () {};
+    fw.blur = function () {};
+    fw.print = function () { A.printHtml(buf, location.href); };
+    fw.close = function () { fw.closed = true; };
+    fw.addEventListener = function (t, f) { if (t === 'load') fw.onload = f; };
+    return fw;
+  }
+
+  function stubWindow() {
+    return { closed: false, focus: function () {}, blur: function () {}, close: function () {},
+             print: function () { A.print(); }, document: { write: function () {}, writeln: function () {}, open: function () {}, close: function () {} } };
+  }
+
+  // رابط عادي: نفس الموقع نفتحه هنا، موقع تاني نفتحه في المتصفح
+  function openUrl(u) {
+    var full;
+    try { full = new URL(u, location.href); } catch (e) { return; }
+    if (full.origin === location.origin) location.href = full.href;
+    else A.openExternal(full.href);
+  }
+
+  // window.open(...) لملف أو blob أو صفحة
   var origOpen = window.open;
   window.open = function (url) {
     try {
-      var u = String(url || '');
+      var u = (url === undefined || url === null) ? '' : String(url);
+      if (u === '' || u === 'about:blank') return makeFakeWindow();
       if (u.indexOf('blob:') === 0 || u.indexOf('data:') === 0) { saveUrl(u, ''); return null; }
-      if (u && isFileUrl(u)) { saveUrl(u, ''); return null; }
+      if (isFileUrl(u)) { saveUrl(u, ''); return null; }
+      openUrl(u);
+      return stubWindow();
     } catch (e) {}
     return origOpen.apply(window, arguments);
   };
