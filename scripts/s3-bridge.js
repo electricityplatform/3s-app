@@ -6,6 +6,7 @@
   if (!window.S3Android) return;
   window.__s3dl = true;
   var A = window.S3Android;
+  try { A.hello(); } catch (e) {}
   var blobs = {};
   var FILE_EXT = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'zip', 'rar', 'csv'];
 
@@ -184,6 +185,34 @@
 
   // لو زرار الـ PDF بيستخدم window.print()، نفتح نافذة الطباعة بتاعت أندرويد (فيها "حفظ كـ PDF")
   window.print = function () { A.print(); };
+
+  // الموقع بيطبع من iframe مخفي: f.contentWindow.print() (ده مبيشتغلش في WebView).
+  // بنغلّف contentWindow بحيث print بتاع أي iframe يطبع محتواه عن طريق أندرويد.
+  try {
+    var cwDesc = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'contentWindow');
+    if (cwDesc && cwDesc.get) {
+      Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', {
+        configurable: true,
+        enumerable: cwDesc.enumerable,
+        get: function () {
+          var w = cwDesc.get.call(this);
+          var self = this;
+          try {
+            if (w && !w.__s3p) {
+              w.__s3p = true;
+              w.print = function () {
+                try {
+                  var d = self.contentDocument;
+                  A.printHtml('<!DOCTYPE html>' + d.documentElement.outerHTML, location.href);
+                } catch (e) { A.print(); }
+              };
+            }
+          } catch (e) {}
+          return w;
+        }
+      });
+    }
+  } catch (e) {}
 
   // لون خلفية الصفحة "r,g,b" أو '' لو مش عارف
   window.__s3bg = function () {
