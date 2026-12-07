@@ -214,6 +214,18 @@
     }
   } catch (e) {}
 
+  // وضع الصفحة من علامة الموقع نفسه (بتتحط في أول <head> قبل تحميل أي CSS): 'dark' أو 'light' أو ''
+  window.__s3theme = function () {
+    try {
+      var r = document.documentElement;
+      var t = r.getAttribute('data-theme') || '';
+      if (t.indexOf('dark') >= 0) return 'dark';
+      if (t.indexOf('light') >= 0) return 'light';
+      if (r.classList.contains('dark')) return 'dark';
+      return '';
+    } catch (e) { return ''; }
+  };
+
   // لون خلفية الصفحة "r,g,b" أو '' لو مش عارف
   window.__s3bg = function () {
     try {
