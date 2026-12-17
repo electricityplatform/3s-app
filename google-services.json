@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "179008523790",
+    "project_id": "app-3s",
+    "storage_bucket": "app-3s.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:179008523790:android:27e1c3005a60d7260db65f",
+        "android_client_info": {
+          "package_name": "io.github.electricityplatform.twa"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDjnsnQ4RhD7574CNOLva3BeRO45azChsI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
