@@ -34,3 +34,19 @@ cp scripts/s3-bridge.js android/app/src/main/assets/s3-bridge.js
 echo "---- MainActivity.java ----"
 head -n 3 "$MA"
 ls -l android/app/src/main/assets/s3-bridge.js
+
+# ---------------------------------------------------------------------------
+# الإشعارات (Firebase Cloud Messaging)
+# ---------------------------------------------------------------------------
+# 1) ملف Firebase لازم يكون جوه android/app عشان الـ Gradle يفعّل خدمات جوجل
+if [ -f google-services.json ]; then
+  cp google-services.json android/app/google-services.json
+  echo "google-services.json copied"
+else
+  echo "WARNING: google-services.json not found in repo root - push will NOT work"
+fi
+# 2) إذن الإشعارات (أندرويد 13+)
+grep -q "POST_NOTIFICATIONS" "$M" || sed -i 's#</manifest>#    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n</manifest>#' "$M"
+grep -n "POST_NOTIFICATIONS" "$M" || true
+# 3) تأكيد إن قالب كابستور بيفعّل google-services (للمراجعة في اللوج)
+grep -rn "google-services" android/build.gradle android/app/build.gradle || echo "NOTE: google-services plugin lines not found in gradle files"
