@@ -123,8 +123,6 @@ public class MainActivity extends BridgeActivity {
             injectBridge();
             checkInterface();
             decide();
-            syncThemeSignal();
-            syncThemeFromPage();
             applyBars();
             updateBars();
             handler.postDelayed(this, 300);
@@ -134,14 +132,10 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        SharedPreferences sp = getSharedPreferences("bars2", Context.MODE_PRIVATE);
-        boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        lightBars = sp.getBoolean("light", !night);
-        pageLight = lightBars;
-        barColor = sp.getInt("color", lightBars ? LIGHT_BAR : DARK_BAR);
-        // لون الأيقونات لازم يطابق لون الشريط المحفوظ (شريط غامق = أيقونات بيضا، شريط فاتح = أيقونات سودا)
-        lightBars = classify(barColor, lightBars);
-        pageLight = lightBars;
+        // الشريطين: أسود ثابت وأيقونات بيضا دايماً (من غير تخمين من الصفحة)
+        barColor = DARK_BAR;
+        lightBars = false;
+        pageLight = false;
         getWindow().getDecorView().setBackgroundColor(barColor);
         addBars();
         applyBars();
@@ -555,20 +549,10 @@ public class MainActivity extends BridgeActivity {
         return prev;
     }
 
-    // بيقرر وضع الصفحة (فاتح/غامق) من علامة الموقع نفسه (data-theme) بس، من غير أي تخمين من البكسلات.
-    // لو العلامة مش متاحة (مثلاً أثناء الرفرش) منغيّرش حاجة ونفضل على آخر وضع معروف (المحفوظ).
+    // الشريطين ثابتين: أسود + أيقونات بيضا في الوضع الفاتح والغامق
     private void decide() {
-        long now = System.currentTimeMillis();
-        boolean haveTheme = themeDark != null && now - themeAt < 2000;
-        if (!haveTheme) return;
-        boolean haveCss = cssColor != null && now - cssAt < 2000;
-        pageLight = !themeDark.booleanValue();
-        int color = pageLight ? LIGHT_BAR : DARK_BAR;
-        // لون خلفية الصفحة من CSS بنستخدمه بس لو متوافق مع الوضع (عشان الشريط يطابق الصفحة بالظبط)
-        if (haveCss && classify(cssColor.intValue(), pageLight) == pageLight) {
-            color = cssColor.intValue();
-        }
-        setBar(color, pageLight);
+        pageLight = false;
+        setBar(DARK_BAR, false);
     }
 
     // بيقرا علامة الوضع من الصفحة
@@ -690,9 +674,6 @@ public class MainActivity extends BridgeActivity {
             WebView bw = getBridge().getWebView();
             if (bw != null) bw.setBackgroundColor(color);
         } catch (Exception ignored) {
-        }
-        if (changed) {
-            getSharedPreferences("bars2", Context.MODE_PRIVATE).edit().putInt("color", color).putBoolean("light", light).apply();
         }
         applyBars();
     }
