@@ -140,6 +140,9 @@ public class MainActivity extends BridgeActivity {
         lightBars = sp.getBoolean("light", !night);
         pageLight = lightBars;
         barColor = sp.getInt("color", lightBars ? LIGHT_BAR : DARK_BAR);
+        // لون الأيقونات لازم يطابق لون الشريط المحفوظ (شريط غامق = أيقونات بيضا، شريط فاتح = أيقونات سودا)
+        lightBars = classify(barColor, lightBars);
+        pageLight = lightBars;
         getWindow().getDecorView().setBackgroundColor(barColor);
         addBars();
         applyBars();
@@ -700,6 +703,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void setBar(int color, boolean light) {
+        light = classify(color, light);
         boolean changed = color != barColor || light != lightBars;
         if (!changed && !force) return;
         force = false;
@@ -767,11 +771,13 @@ public class MainActivity extends BridgeActivity {
             Window w = getWindow();
             View decor = w.getDecorView();
             WindowInsetsControllerCompat c = WindowCompat.getInsetsController(w, decor);
-            boolean mismatch = c.isAppearanceLightStatusBars() != lightBars
-                || c.isAppearanceLightNavigationBars() != lightBars;
+            // الأيقونات بتتحدد من لون الشريط اللي ظاهر فعلاً، فمستحيل تبقى سودا على شريط أسود
+            final boolean icons = classify(barColor, lightBars);
+            boolean mismatch = c.isAppearanceLightStatusBars() != icons
+                || c.isAppearanceLightNavigationBars() != icons;
             if (mismatch || tick % 5 == 0) {
-                c.setAppearanceLightStatusBars(lightBars);
-                c.setAppearanceLightNavigationBars(lightBars);
+                c.setAppearanceLightStatusBars(icons);
+                c.setAppearanceLightNavigationBars(icons);
             }
             if (Build.VERSION.SDK_INT >= 29) {
                 w.setNavigationBarContrastEnforced(false);
