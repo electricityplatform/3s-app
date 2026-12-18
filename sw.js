@@ -6,7 +6,7 @@
 // - ملفات الـ CDN (tailwind / daisyui / supabase / الخطوط): نعرض المخزن فوراً ونحدّثه في الخلفية.
 // - أي طلبات تانية (زي API بتاع Supabase) بنسيبها تعدّي من غير تدخل.
 
-const VERSION = '20261231-99';
+const VERSION = '20261231-100';
 const CACHE = 'electricity-shell-' + VERSION;
 const NETWORK_TIMEOUT_MS = 3000;
 
