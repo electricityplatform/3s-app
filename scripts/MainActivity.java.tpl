@@ -125,7 +125,6 @@ public class MainActivity extends BridgeActivity {
             decide();
             syncThemeSignal();
             syncThemeFromPage();
-            samplePixels();
             applyBars();
             updateBars();
             handler.postDelayed(this, 300);
@@ -556,41 +555,16 @@ public class MainActivity extends BridgeActivity {
         return prev;
     }
 
-    // بيقرر وضع الصفحة (فاتح/غامق): أولًا من علامة الموقع نفسه، وبعدين من اللي ظاهر على الشاشة
+    // بيقرر وضع الصفحة (فاتح/غامق) من علامة الموقع نفسه (data-theme) بس، من غير أي تخمين من البكسلات.
+    // لو العلامة مش متاحة (مثلاً أثناء الرفرش) منغيّرش حاجة ونفضل على آخر وضع معروف (المحفوظ).
     private void decide() {
         long now = System.currentTimeMillis();
         boolean haveTheme = themeDark != null && now - themeAt < 2000;
-        boolean havePix = pixColor != null && now - pixAt < 2000;
+        if (!haveTheme) return;
         boolean haveCss = cssColor != null && now - cssAt < 2000;
-        boolean seen;
-        if (haveTheme) {
-            seen = !themeDark.booleanValue();
-        } else {
-            if (!havePix && !haveCss) return;
-            // أثناء التحميل الصفحة بتبقى فاضية (بيضا)، فمنخمّنش منها
-            try {
-                WebView wv = getBridge().getWebView();
-                if (wv != null && wv.getProgress() < 100) return;
-            } catch (Exception ignored) {
-            }
-            int ref = havePix ? pixColor.intValue() : cssColor.intValue();
-            seen = classify(ref, pageLight);
-        }
-        if (seen == pageLight) {
-            pendingCount = 0;
-        } else {
-            if (pendingLight != seen) {
-                pendingLight = seen;
-                pendingCount = 0;
-            }
-            pendingCount++;
-            if (pendingCount >= 2) {
-                pageLight = seen;
-                pendingCount = 0;
-            }
-        }
+        pageLight = !themeDark.booleanValue();
         int color = pageLight ? LIGHT_BAR : DARK_BAR;
-        // لو لون الصفحة من CSS متوافق مع الوضع، نستخدمه عشان الشريط يطابق الصفحة بالظبط
+        // لون خلفية الصفحة من CSS بنستخدمه بس لو متوافق مع الوضع (عشان الشريط يطابق الصفحة بالظبط)
         if (haveCss && classify(cssColor.intValue(), pageLight) == pageLight) {
             color = cssColor.intValue();
         }
