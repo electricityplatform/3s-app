@@ -50,3 +50,6 @@ grep -q "POST_NOTIFICATIONS" "$M" || sed -i 's#</manifest>#    <uses-permission 
 grep -n "POST_NOTIFICATIONS" "$M" || true
 # 3) تأكيد إن قالب كابستور بيفعّل google-services (للمراجعة في اللوج)
 grep -rn "google-services" android/build.gradle android/app/build.gradle || echo "NOTE: google-services plugin lines not found in gradle files"
+
+# رنة الطلبات المهمة
+bash scripts/ring/install.sh
