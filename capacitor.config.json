@@ -7,7 +7,7 @@
     "androidScheme": "https",
     "cleartext": false
   },
-  "android": {
+  "android": {"appendUserAgent": "S3Ring/1",
     "backgroundColor": "#070A08",
     "allowMixedContent": false
   },
