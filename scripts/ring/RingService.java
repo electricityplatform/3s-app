@@ -19,7 +19,9 @@ import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.os.Build;
 import android.os.CountDownTimer;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.os.Vibrator;
 import android.provider.Settings;
@@ -41,13 +43,35 @@ public class RingService extends Service {
     private static final int BLACK = 0xFF0B0B0B;
     private static final long RING_MS = 45000;
 
+    private static volatile RingService running;
     private MediaPlayer player;
     private Vibrator vibrator;
     private View card;
     private CountDownTimer timer;
     private Intent current;
 
+    // حد تاني رد على الطلب
+    static void stopFor(final Context c, final String notifId) {
+        new Handler(Looper.getMainLooper()).post(() -> {
+            if (notifId == null) return;
+            Intent d = new Intent().putExtra("notif_id", notifId);
+            RingService s = running;
+            if (s != null && s.current != null && notifId.equals(s.current.getStringExtra("notif_id"))) {
+                s.current = null;
+                s.stopSelf();
+            }
+            c.getSystemService(NotificationManager.class).cancel(idOf(d));
+        });
+    }
+
+    // «سيبه مفتوح»: مايرنش تاني على الموبايل ده
+    private static void dismiss(Context c, Intent d) {
+        String id = d.getStringExtra("notif_id");
+        if (id != null) c.getSharedPreferences("s3ring", MODE_PRIVATE).edit().putBoolean("no_" + id, true).apply();
+    }
+
     static void start(Context c, Map<String, String> d) {
+        if (c.getSharedPreferences("s3ring", MODE_PRIVATE).getBoolean("no_" + d.get("notif_id"), false)) return;
         Intent i = new Intent(c, RingService.class);
         for (Map.Entry<String, String> e : d.entrySet()) i.putExtra(e.getKey(), e.getValue());
         long sent = 0;
@@ -71,12 +95,16 @@ public class RingService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent == null) { stopSelf(); return START_NOT_STICKY; }
         if (STOP.equals(intent.getAction())) {
-            if (current != null) leftover(this, current);
+            if (current != null) {
+                dismiss(this, current);
+                leftover(this, current);
+            }
             stopSelf();
             return START_NOT_STICKY;
         }
         if (current != null) leftover(this, current); // طلب جديد وفيه رنة شغالة
         silence();
+        running = this;
         current = intent;
         channels(this);
 
@@ -107,6 +135,7 @@ public class RingService extends Service {
 
     @Override
     public void onDestroy() {
+        running = null;
         silence();
         super.onDestroy();
     }
@@ -227,6 +256,7 @@ public class RingService extends Service {
             stopSelf();
         });
         later.setOnClickListener(v -> {
+            dismiss(this, i);
             leftover(this, i);
             stopSelf();
         });
