@@ -31,6 +31,7 @@ import android.os.PowerManager;
 import android.os.Vibrator;
 import android.provider.Settings;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.LinearLayout;
@@ -297,17 +298,36 @@ public class RingService extends Service {
             stopSelf();
         });
 
-        LinearLayout wrap = new LinearLayout(this);
+        // الشاشة نفسها بتستقبل زراير الصوت
+        LinearLayout wrap = new LinearLayout(this) {
+            @Override public boolean dispatchKeyEvent(KeyEvent e) {
+                int k = e.getKeyCode();
+                if (k != KeyEvent.KEYCODE_VOLUME_UP && k != KeyEvent.KEYCODE_VOLUME_DOWN
+                        && k != KeyEvent.KEYCODE_VOLUME_MUTE) return super.dispatchKeyEvent(e);
+                if (e.getAction() == KeyEvent.ACTION_DOWN) hush();
+                else {
+                    // بعد الكتم نرجّع الزراير والكيبورد للتطبيق اللي تحت
+                    WindowManager.LayoutParams p = (WindowManager.LayoutParams) getLayoutParams();
+                    p.flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+                    try { ((WindowManager) getSystemService(WINDOW_SERVICE)).updateViewLayout(this, p); }
+                    catch (Exception ignored) { }
+                }
+                return true;
+            }
+        };
+        wrap.setFocusable(true);
+        wrap.setFocusableInTouchMode(true);
         wrap.setPadding(dp(10), dp(6), dp(10), 0);
         wrap.addView(box, new LinearLayout.LayoutParams(-1, -2));
 
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(-1, -2,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP;
         try {
             ((WindowManager) getSystemService(WINDOW_SERVICE)).addView(wrap, lp);
             card = wrap;
+            wrap.requestFocus();
         } catch (Exception ignored) { }
         return bar;
     }
