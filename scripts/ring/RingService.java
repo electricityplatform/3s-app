@@ -6,8 +6,10 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.content.res.AssetFileDescriptor;
 import android.graphics.Color;
@@ -17,6 +19,9 @@ import android.graphics.drawable.GradientDrawable;
 import android.media.AudioAttributes;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
+import android.media.VolumeProvider;
+import android.media.session.MediaSession;
+import android.media.session.PlaybackState;
 import android.os.Build;
 import android.os.CountDownTimer;
 import android.os.Handler;
@@ -49,6 +54,8 @@ public class RingService extends Service {
     private View card;
     private CountDownTimer timer;
     private Intent current;
+    private MediaSession session;
+    private BroadcastReceiver volumeReceiver;
 
     // حد تاني رد على الطلب
     static void stopFor(final Context c, final String notifId) {
@@ -119,6 +126,7 @@ public class RingService extends Service {
             return START_NOT_STICKY;
         }
         ring();
+        listenVolumeKeys();
         final ProgressBar bar = overlay ? show(intent) : null;
         timer = new CountDownTimer(RING_MS, 250) {
             @Override public void onTick(long left) { if (bar != null) bar.setProgress((int) left); }
@@ -167,10 +175,38 @@ public class RingService extends Service {
         }
     }
 
-    private void silence() {
-        if (timer != null) { timer.cancel(); timer = null; }
+    // زرار الصوت (علي أو وطي) بيكتم الرنة، والشاشة بتفضل لحد ما يرد
+    private void listenVolumeKeys() {
+        try {
+            session = new MediaSession(this, "s3ring");
+            session.setPlaybackState(new PlaybackState.Builder()
+                    .setState(PlaybackState.STATE_PLAYING, 0, 1f).build());
+            session.setPlaybackToRemote(new VolumeProvider(VolumeProvider.VOLUME_CONTROL_RELATIVE, 100, 50) {
+                @Override public void onAdjustVolume(int direction) { if (direction != 0) hush(); }
+            });
+            session.setActive(true);
+        } catch (Exception ignored) { }
+        // احتياطي للموبايلات اللي بتغير الصوت على طول
+        try {
+            volumeReceiver = new BroadcastReceiver() {
+                @Override public void onReceive(Context c, Intent i) { hush(); }
+            };
+            IntentFilter f = new IntentFilter("android.media.VOLUME_CHANGED_ACTION");
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(volumeReceiver, f, Context.RECEIVER_EXPORTED);
+            else registerReceiver(volumeReceiver, f);
+        } catch (Exception ignored) { }
+    }
+
+    private void hush() {
         if (player != null) { try { player.release(); } catch (Exception ignored) { } player = null; }
         if (vibrator != null) { vibrator.cancel(); vibrator = null; }
+        if (session != null) { try { session.release(); } catch (Exception ignored) { } session = null; }
+        if (volumeReceiver != null) { try { unregisterReceiver(volumeReceiver); } catch (Exception ignored) { } volumeReceiver = null; }
+    }
+
+    private void silence() {
+        hush();
+        if (timer != null) { timer.cancel(); timer = null; }
         if (card != null) {
             try { ((WindowManager) getSystemService(WINDOW_SERVICE)).removeView(card); } catch (Exception ignored) { }
             card = null;
