@@ -4,7 +4,7 @@ set -euo pipefail
 MA=$(find android/app/src/main/java -name MainActivity.java | head -n1)
 DIR=$(dirname "$MA")
 PKG=$(grep -m1 '^package ' "$MA" | sed 's/^package \(.*\);.*/\1/')
-for f in RingService S3MessagingService S3Ring; do
+for f in RingService RingActivity S3MessagingService S3Ring; do
   sed "s/__PACKAGE__/${PKG}/" "scripts/ring/$f.java" > "$DIR/$f.java"
 done
 python3 scripts/ring/make_ringtone.py android/app/src/main/res/raw/s3_ring.wav
@@ -28,6 +28,7 @@ def manifest(s):
             <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter>
         </service>
         <service android:name=".RingService" android:exported="false" android:foregroundServiceType="shortService" />
+        <activity android:name=".RingActivity" android:exported="false" android:showWhenLocked="true" android:turnScreenOn="true" android:excludeFromRecents="true" android:taskAffinity="" android:launchMode="singleInstance" android:theme="@android:style/Theme.Black.NoTitleBar" />
     </application>'''
     s = s.replace("</application>", services, 1)
     perms = "".join(f'    <uses-permission android:name="android.permission.{p}" />\n'

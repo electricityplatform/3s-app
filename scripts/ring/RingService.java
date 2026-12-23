@@ -49,12 +49,14 @@ public class RingService extends Service {
     private static final int BLACK = 0xFF0B0B0B;
     private static final long RING_MS = 45000;
 
-    private static volatile RingService running;
+    static volatile RingService running;
+    private ProgressBar bar;
+    private boolean litByUs;
     private MediaPlayer player;
     private Vibrator vibrator;
     private View card;
     private CountDownTimer timer;
-    private Intent current;
+    Intent current;
     private MediaSession session;
     private BroadcastReceiver volumeReceiver;
 
@@ -128,7 +130,17 @@ public class RingService extends Service {
         }
         ring();
         listenVolumeKeys();
-        final ProgressBar bar = overlay ? show(intent) : null;
+        bar = null;
+        litByUs = false;
+        if (overlay) show(intent);
+        else if (Build.VERSION.SDK_INT >= 26 && Settings.canDrawOverlays(this)) {
+            // الشاشة مضلمة أو مقفولة: ننوّر شاشة الرنة عشان زراير الصوت توصلها
+            try {
+                startActivity(new Intent(this, RingActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_USER_ACTION));
+                litByUs = true;
+            } catch (Exception ignored) { }
+        }
         timer = new CountDownTimer(RING_MS, 250) {
             @Override public void onTick(long left) { if (bar != null) bar.setProgress((int) left); }
             @Override public void onFinish() {
@@ -188,17 +200,29 @@ public class RingService extends Service {
             session.setActive(true);
         } catch (Exception ignored) { }
         // احتياطي للموبايلات اللي بتغير الصوت على طول
+        // وكمان زرار الباور: دوسة واحدة تكتم
+        final long startedAt = android.os.SystemClock.elapsedRealtime();
+        final boolean startedOn = ((PowerManager) getSystemService(POWER_SERVICE)).isInteractive();
         try {
             volumeReceiver = new BroadcastReceiver() {
-                @Override public void onReceive(Context c, Intent i) { hush(); }
+                @Override public void onReceive(Context c, Intent i) {
+                    String a = i.getAction();
+                    // الإشعار نفسه ممكن ينوّر الشاشة ويطفيها، فمانعتبرش ده دوسة
+                    if (Intent.ACTION_SCREEN_ON.equals(a)
+                            && android.os.SystemClock.elapsedRealtime() - startedAt < 2000) return;
+                    if (Intent.ACTION_SCREEN_OFF.equals(a) && !startedOn && !litByUs) return;
+                    hush();
+                }
             };
             IntentFilter f = new IntentFilter("android.media.VOLUME_CHANGED_ACTION");
+            f.addAction(Intent.ACTION_SCREEN_ON);
+            f.addAction(Intent.ACTION_SCREEN_OFF);
             if (Build.VERSION.SDK_INT >= 33) registerReceiver(volumeReceiver, f, Context.RECEIVER_EXPORTED);
             else registerReceiver(volumeReceiver, f);
         } catch (Exception ignored) { }
     }
 
-    private void hush() {
+    void hush() {
         if (player != null) { try { player.release(); } catch (Exception ignored) { } player = null; }
         if (vibrator != null) { vibrator.cancel(); vibrator = null; }
         if (session != null) { try { session.release(); } catch (Exception ignored) { } session = null; }
@@ -207,6 +231,7 @@ public class RingService extends Service {
 
     private void silence() {
         hush();
+        RingActivity.close();
         if (timer != null) { timer.cancel(); timer = null; }
         if (card != null) {
             try { ((WindowManager) getSystemService(WINDOW_SERVICE)).removeView(card); } catch (Exception ignored) { }
@@ -246,7 +271,20 @@ public class RingService extends Service {
         return b;
     }
 
-    private ProgressBar show(final Intent i) {
+    private void show(Intent i) {
+        LinearLayout wrap = buildCard(i);
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(-1, -2,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.TOP;
+        try {
+            ((WindowManager) getSystemService(WINDOW_SERVICE)).addView(wrap, lp);
+            card = wrap;
+            wrap.requestFocus();
+        } catch (Exception ignored) { }
+    }
+
+    LinearLayout buildCard(final Intent i) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
@@ -271,7 +309,7 @@ public class RingService extends Service {
         sum.setPadding(0, dp(10), 0, dp(12));
         box.addView(sum);
 
-        ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         bar.setMax((int) RING_MS);
         bar.setProgress((int) RING_MS);
         bar.setProgressTintList(android.content.res.ColorStateList.valueOf(GREEN));
@@ -320,16 +358,7 @@ public class RingService extends Service {
         wrap.setPadding(dp(10), dp(6), dp(10), 0);
         wrap.addView(box, new LinearLayout.LayoutParams(-1, -2));
 
-        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(-1, -2,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT);
-        lp.gravity = Gravity.TOP;
-        try {
-            ((WindowManager) getSystemService(WINDOW_SERVICE)).addView(wrap, lp);
-            card = wrap;
-            wrap.requestFocus();
-        } catch (Exception ignored) { }
-        return bar;
+        return wrap;
     }
 
     private static void channels(Context c) {
